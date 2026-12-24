@@ -1,0 +1,177 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no" />
+  <meta name="theme-color" content="#0f172a" />
+  <title>إدارة وصلني بشتيل — النقل الذكي</title>
+  <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800&display=swap" rel="stylesheet" />
+  <style>
+    :root { --bg:#0b1120; --card:#1e293b; --border:#334155; --text:#f8fafc; --muted:#94a3b8; --primary:#f59e0b; --green:#10b981; --red:#ef4444; }
+    * { box-sizing:border-box; }
+    body { margin:0; font-family:'Cairo',system-ui,sans-serif; background:var(--bg); color:var(--text); padding-bottom:80px; }
+    button,input { font-family:inherit; }
+    #lock { position:fixed; inset:0; z-index:999; background:linear-gradient(160deg,#0b1120,#271c07); display:flex; align-items:center; justify-content:center; padding:20px; }
+    .lock-box { width:100%; max-width:350px; background:var(--card); border:1px solid var(--border); border-radius:20px; padding:26px; text-align:center; }
+    .input { width:100%; padding:11px 12px; border-radius:10px; background:#0f172a; border:1px solid var(--border); color:var(--text); font-size:14px; outline:none; margin-bottom:8px; }
+    .btn { border:none; border-radius:10px; padding:9px 14px; font-weight:700; font-size:13px; cursor:pointer; color:#fff; background:#334155; }
+    .btn-primary { background:var(--primary); color:#1c1917; }
+    .btn-green { background:var(--green); color:#052e16; }
+    .btn-red { background:var(--red); }
+    .btn-block { width:100%; padding:12px; font-size:15px; }
+    .btn-sm { padding:6px 10px; font-size:12px; border-radius:8px; }
+    .topbar { position:sticky; top:0; z-index:40; background:rgba(11,17,32,.95); border-bottom:1px solid var(--border); padding:12px 14px; display:flex; justify-content:space-between; align-items:center; }
+    .container { padding:12px; max-width:720px; margin:0 auto; }
+    .view { display:none; } .view.active { display:block; }
+    .kpis { display:grid; grid-template-columns:repeat(2,1fr); gap:8px; margin-bottom:12px; }
+    .kpi { background:var(--card); border:1px solid var(--border); border-radius:14px; padding:12px; }
+    .kpi-v { font-size:22px; font-weight:800; color:var(--primary); }
+    .card { background:var(--card); border:1px solid var(--border); border-radius:14px; padding:14px; margin-bottom:10px; }
+    .card.sos { border-color:var(--red); background:rgba(239,68,68,.12); }
+    .head { display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:6px; }
+    .badge { padding:3px 9px; border-radius:20px; font-size:11px; font-weight:700; background:rgba(245,158,11,.2); color:#fbbf24; }
+    .b-ok { background:rgba(16,185,129,.2); color:#34d399; }
+    .b-no { background:rgba(239,68,68,.2); color:#f87171; }
+    .row { font-size:13px; margin:4px 0; }
+    .nav { position:fixed; bottom:0; left:0; right:0; background:#0f172a; border-top:1px solid var(--border); display:grid; grid-template-columns:repeat(3,1fr); padding:6px 4px 10px; }
+    .nav button { background:none; border:none; color:var(--muted); display:flex; flex-direction:column; align-items:center; font-size:11px; font-weight:700; cursor:pointer; }
+    .nav button.active { color:var(--primary); }
+    .grid3 { display:grid; grid-template-columns:1fr 1fr 1fr; gap:6px; }
+    #toast { position:fixed; top:66px; left:50%; transform:translateX(-50%); background:var(--green); color:#052e16; font-weight:800; padding:9px 16px; border-radius:10px; display:none; z-index:1000; }
+  </style>
+</head>
+<body>
+  <div id="lock">
+    <div class="lock-box">
+      <div style="font-size:44px;">🚕</div>
+      <h2 style="margin:6px 0;">إدارة وصلني بشتيل</h2>
+      <p style="color:var(--muted);font-size:13px;margin:0 0 14px;">أدخل الرقم السري لمتابعة الرحلات والكباتن</p>
+      <input id="pinIn" class="input" type="password" inputmode="numeric" style="text-align:center;font-size:20px;letter-spacing:6px;" placeholder="••••" />
+      <button class="btn btn-primary btn-block" onclick="doLogin()">دخول 🔓</button>
+      <div id="err" style="color:#f87171;font-size:13px;margin-top:8px;"></div>
+    </div>
+  </div>
+  <div id="toast"></div>
+  <div class="topbar">
+    <div><b>🚕 وصلني بشتيل — الإدارة</b><div id="syncTxt" style="font-size:11px;color:var(--muted);">جاري التحميل...</div></div>
+    <div style="display:flex;gap:6px;">
+      <button class="btn btn-sm" onclick="load(true)">🔄</button>
+      <button class="btn btn-sm" onclick="logout()">🔒</button>
+    </div>
+  </div>
+  <div class="container">
+    <div id="v-rides" class="view active">
+      <div class="kpis" id="kpis"></div>
+      <div id="ridesList"></div>
+    </div>
+    <div id="v-captains" class="view">
+      <div id="captainsList"></div>
+    </div>
+    <div id="v-fares" class="view">
+      <div class="card">
+        <div class="head"><b>➕ إضافة / تعديل تسعيرة منطقة</b></div>
+        <input id="fName" class="input" placeholder="اسم الوجهة (مثال: محطة بشتيل)" />
+        <div class="grid3">
+          <input id="fTuk" class="input" type="number" placeholder="توك توك" />
+          <input id="fCar" class="input" type="number" placeholder="تروسيكل" />
+          <input id="fSco" class="input" type="number" placeholder="مكنة" />
+        </div>
+        <button class="btn btn-primary btn-block" onclick="addFare()">حفظ التسعيرة ✅</button>
+      </div>
+      <div id="faresList"></div>
+    </div>
+  </div>
+  <nav class="nav">
+    <button class="active" onclick="tab('rides',this)"><span style="font-size:19px;">🚕</span>الرحلات</button>
+    <button onclick="tab('captains',this)"><span style="font-size:19px;">👤</span>الكباتن</button>
+    <button onclick="tab('fares',this)"><span style="font-size:19px;">💰</span>الأسعار</button>
+  </nav>
+  <script>
+    const API_URL = 'https://script.google.com/macros/s/AKfycbyhPVnfs_1GJaG-73OjclxnL8-cfAIGrQWrvj3UKrVGEe_ilCBP4ehRmgKnyZsvh8RrVw/exec';
+    let PIN = localStorage.getItem('wasalni_pin') || '';
+    function esc(s){return String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');}
+    function toast(m){const t=document.getElementById('toast');t.textContent=m;t.style.display='block';setTimeout(()=>t.style.display='none',2800);}
+    function tab(id,b){document.querySelectorAll('.view').forEach(v=>v.classList.remove('active'));document.getElementById('v-'+id).classList.add('active');document.querySelectorAll('.nav button').forEach(x=>x.classList.remove('active'));b.classList.add('active');}
+    async function callApi(payload){
+      const r = await fetch(API_URL, { method:'POST', headers:{'Content-Type':'text/plain;charset=utf-8'}, body: JSON.stringify(payload) });
+      return await r.json();
+    }
+    async function doLogin(auto){
+      const p=auto||document.getElementById('pinIn').value.trim();
+      if(!p)return; PIN=p;
+      document.getElementById('err').textContent='جاري الدخول...';
+      try {
+        const res = await callApi({ api:'dashboard', pin: PIN });
+        if (!res.ok) throw new Error(res.error || 'رقم سري غير صحيح');
+        localStorage.setItem('wasalni_pin',PIN);
+        document.getElementById('lock').style.display='none';
+        document.getElementById('err').textContent='';
+        render(res);
+      } catch(e){
+        localStorage.removeItem('wasalni_pin'); PIN='';
+        document.getElementById('lock').style.display='flex';
+        document.getElementById('err').textContent=e.message||'رقم سري غير صحيح';
+      }
+    }
+    function logout(){localStorage.removeItem('wasalni_pin');PIN='';document.getElementById('lock').style.display='flex';}
+    async function load(manual){
+      if(!PIN)return;
+      try {
+        const res = await callApi({ api:'dashboard', pin: PIN });
+        if(res.ok){ render(res); if(manual) toast('تم التحديث ✅'); }
+      } catch(e){}
+    }
+    function vehName(k){ return k==='car'?'🛻 تروسيكل':k==='scooter'?'🛵 مكنة':'🛺 توك توك'; }
+    function render(res){
+      document.getElementById('syncTxt').textContent='آخر تحديث: '+res.serverTime;
+      const s=res.stats;
+      document.getElementById('kpis').innerHTML=`
+        <div class="kpi"><div style="font-size:12px;color:var(--muted)">رحلات النهارده</div><div class="kpi-v">${s.todayTotal}</div></div>
+        <div class="kpi"><div style="font-size:12px;color:var(--muted)">مكتملة</div><div class="kpi-v" style="color:var(--green)">${s.todayDone}</div></div>
+        <div class="kpi"><div style="font-size:12px;color:var(--muted)">إجمالي الأجرة</div><div class="kpi-v">${s.todayFare} ج</div></div>
+        <div class="kpi"><div style="font-size:12px;color:var(--muted)">كباتن أونلاين</div><div class="kpi-v" style="color:var(--green)">${s.onlineCaptains}</div></div>
+      `;
+      document.getElementById('ridesList').innerHTML = (res.rides||[]).map(r=>`
+        <div class="card ${(r.notes||'').includes('طوارئ')?'sos':''}">
+          <div class="head"><b>#${r.no} — ${esc(r.veh)}</b><span class="badge">${esc(r.status)}</span></div>
+          <div class="row">👤 <b>الراكب:</b> ${esc(r.rname)} — <a style="color:#60a5fa" href="https://wa.me/${esc(r.rphone)}" target="_blank">واتساب</a></div>
+          <div class="row">📍 <b>من:</b> ${esc(r.pickup)} ${r.ploc?`<a style="color:#34d399" href="${esc(r.ploc)}" target="_blank">(خريطة)</a>`:''}</div>
+          <div class="row">🎯 <b>إلى:</b> ${esc(r.dropoff)} &nbsp;|&nbsp; 🔐 ${esc(r.otp)}</div>
+          ${r.cname?`<div class="row">🚗 <b>الكابتن:</b> ${esc(r.cname)} (<a style="color:#60a5fa" href="https://wa.me/${esc(r.cphone)}" target="_blank">واتساب</a>)</div>`:''}
+          ${r.notes?`<div class="row" style="color:#f87171;font-weight:700;">📝 ${esc(r.notes)}</div>`:''}
+        </div>
+      `).join('') || '<p style="text-align:center;color:var(--muted)">مفيش رحلات لسه 🚕</p>';
+
+      document.getElementById('captainsList').innerHTML = (res.captains||[]).map(c=>`
+        <div class="card">
+          <div class="head">
+            <div><b>${esc(c.name)}</b><div style="font-size:12px;color:var(--muted)">${vehName(c.veh)} • ${esc(c.plate)} • رحلات: ${c.trips} • رصيد: ${c.balance} ج</div></div>
+            <span class="badge ${c.approved?(c.online?'b-ok':''):'b-no'}">${!c.approved?'⏳ بانتظار الاعتماد':c.online?'🟢 أونلاين':'🔴 أوفلاين'}</span>
+          </div>
+          <div style="display:flex;gap:6px;margin-top:8px;">
+            <a class="btn btn-sm" style="text-decoration:none" href="https://wa.me/${esc(c.phone)}" target="_blank">💬 واتساب</a>
+            <button class="btn btn-sm ${c.approved?'btn-red':'btn-green'}" onclick="toggleCap(${c.row},${!c.approved},${c.approved?false:c.online})">${c.approved?'إيقاف':'اعتماد الكابتن ✅'}</button>
+          </div>
+        </div>
+      `).join('') || '<p style="text-align:center;color:var(--muted)">مفيش كباتن سجلوا على بوت تيليجرام لسه</p>';
+
+      document.getElementById('faresList').innerHTML = (res.fares||[]).map(f=>`
+        <div class="card" style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
+          <div><b>${esc(f.name)}</b><div style="font-size:12px;color:var(--muted)">🛺 ${f.tuktuk} ج | 🛻 ${f.car} ج | 🛵 ${f.scooter} ج</div></div>
+          <button class="btn btn-sm ${f.active?'btn-red':'btn-green'}" onclick="toggleFare(${f.row},'${esc(f.name)}',${f.tuktuk},${f.car},${f.scooter},${!f.active})">${f.active?'إيقاف':'تفعيل'}</button>
+        </div>
+      `).join('');
+    }
+    async function toggleCap(row,app,on){const r=await callApi({api:'toggleCaptain',pin:PIN,row,approved:app,online:on});toast(r.message||'تم');load(false);}
+    async function addFare(){
+      const n=document.getElementById('fName').value.trim(); if(!n)return;
+      const r=await callApi({api:'saveFare',pin:PIN,row:0,name:n,tuktuk:document.getElementById('fTuk').value||15,car:document.getElementById('fCar').value||30,scooter:document.getElementById('fSco').value||15,active:true});
+      toast(r.message||'تم'); document.getElementById('fName').value=''; load(false);
+    }
+    async function toggleFare(row,n,t,c,s,act){const r=await callApi({api:'saveFare',pin:PIN,row,name:n,tuktuk:t,car:c,scooter:s,active:act});toast(r.message||'تم');load(false);}
+    document.getElementById('pinIn').addEventListener('keydown', e => { if (e.key === 'Enter') doLogin(); });
+    if(PIN)doLogin(PIN);
+    setInterval(()=>{if(PIN)load(false);},25000);
+  </script>
+</body>
+</html>
