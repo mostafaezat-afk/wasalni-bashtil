@@ -1,0 +1,134 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no" />
+  <meta name="theme-color" content="#0f172a" />
+  <title>تتبّع مشوارك لايف — وصلني بشتيل</title>
+  <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <style>
+    * { box-sizing:border-box; }
+    body { margin:0; font-family:'Cairo',system-ui,sans-serif; background:#0b1120; color:#f8fafc; height:100vh; display:flex; flex-direction:column; overflow:hidden; }
+    .top { background:rgba(15,23,42,.95); padding:10px 14px; border-bottom:1px solid #334155; display:flex; justify-content:space-between; align-items:center; z-index:500; }
+    .pill { background:rgba(16,185,129,.2); color:#34d399; padding:4px 10px; border-radius:20px; font-size:12px; font-weight:800; }
+    #map { flex:1; width:100%; background:#0f172a; }
+    .sheet { background:#111827; border-top:1px solid #334155; padding:14px 16px 18px; z-index:500; box-shadow:0 -10px 30px rgba(0,0,0,.5); }
+    .row { display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:8px; }
+    .otp { background:#1e293b; border:1px solid #f59e0b; color:#fbbf24; padding:4px 10px; border-radius:10px; font-weight:800; font-size:14px; }
+    .dist { color:#34d399; font-weight:800; font-size:14px; }
+    .btns { display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-top:10px; }
+    .btn { text-decoration:none; text-align:center; padding:10px; border-radius:10px; font-weight:800; font-size:14px; color:#fff; }
+    .btn-wa { background:#10b981; color:#052e16; }
+    .btn-call { background:#3b82f6; }
+    .emoji-pin { font-size:28px; text-align:center; line-height:32px; filter:drop-shadow(0 2px 4px rgba(0,0,0,.6)); }
+    #errBox { display:none; padding:30px 20px; text-align:center; color:#f87171; font-size:15px; }
+  </style>
+</head>
+<body>
+  <div class="top">
+    <div>
+      <b style="font-size:15px;">🚕 وصلني بشتيل — تتبّع حي</b>
+      <div id="subTime" style="font-size:11px;color:#94a3b8;">جاري التحميل...</div>
+    </div>
+    <span id="statusPill" class="pill">⏳ جاري التحديث</span>
+  </div>
+  <div id="errBox"></div>
+  <div id="map"></div>
+  <div class="sheet" id="infoSheet">
+    <div class="row">
+      <div>
+        <b id="capName" style="font-size:16px;">جاري تحميل بيانات الكابتن...</b>
+        <div id="capPlate" style="font-size:12px;color:#94a3b8;"></div>
+      </div>
+      <div class="otp">🔐 <span id="otpVal">----</span></div>
+    </div>
+    <div class="row" style="margin-bottom:4px;">
+      <div id="distTxt" class="dist">📍 بانتظار موقع الكابتن...</div>
+      <div id="rideNoTxt" style="font-size:12px;color:#94a3b8;"></div>
+    </div>
+    <div id="routeTxt" style="font-size:12px;color:#cbd5e1;"></div>
+    <div class="btns" id="contactBtns" style="display:none;">
+      <a id="waBtn" class="btn btn-wa" target="_blank">💬 واتساب الكابتن</a>
+      <a id="callBtn" class="btn btn-call">📞 اتصال</a>
+    </div>
+  </div>
+  <script>
+    const API_URL = 'https://script.google.com/macros/s/AKfycbyhPVnfs_1GJaG-73OjclxnL8-cfAIGrQWrvj3UKrVGEe_ilCBP4ehRmgKnyZsvh8RrVw/exec';
+    const qs = new URLSearchParams(location.search);
+    const RIDE_NO = (qs.get('ride') || qs.get('track') || '').replace(/\D/g, '');
+    const RIDE_KEY = (qs.get('k') || '').replace(/\D/g, '');
+
+    let map = L.map('map').setView([30.0805, 31.1835], 15);
+    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19 }).addTo(map);
+    let capMarker = null, pickMarker = null, fitted = false, timer = null;
+
+    function makeIcon(emoji) {
+      return L.divIcon({ className: 'emoji-pin', html: emoji, iconSize: [34, 34], iconAnchor: [17, 17] });
+    }
+
+    async function poll() {
+      if (!RIDE_NO || !RIDE_KEY) {
+        showErr('رابط التتبّع ناقص — افتح الرابط المبعوتلك على الواتساب.');
+        return;
+      }
+      try {
+        const resp = await fetch(`${API_URL}?api=track&ride=${encodeURIComponent(RIDE_NO)}&k=${encodeURIComponent(RIDE_KEY)}`);
+        const res = await resp.json();
+        if (!res || !res.ok) { showErr((res && res.error) || 'تعذر تحميل بيانات الرحلة'); return; }
+
+        document.getElementById('statusPill').textContent = res.status;
+        document.getElementById('subTime').textContent = 'آخر تحديث: ' + res.serverTime;
+        document.getElementById('capName').textContent = res.cname ? (res.vehIcon + ' الكابتن ' + res.cname) : '🔍 جاري البحث عن كابتن...';
+        document.getElementById('capPlate').textContent = [res.vehLabel, res.cplate].filter(Boolean).join(' • ');
+        document.getElementById('otpVal').textContent = res.otp;
+        document.getElementById('rideNoTxt').textContent = 'رحلة #' + res.no;
+        document.getElementById('routeTxt').textContent = '🎯 الوجهة: ' + (res.dropoff || '—');
+
+        if (res.cphone) {
+          document.getElementById('contactBtns').style.display = 'grid';
+          document.getElementById('waBtn').href = 'https://wa.me/' + res.cphone;
+          document.getElementById('callBtn').href = 'tel:+' + res.cphone;
+        }
+        if (res.pickLat !== null && res.pickLng !== null && !pickMarker) {
+          pickMarker = L.marker([res.pickLat, res.pickLng], { icon: makeIcon('📍') }).addTo(map).bindPopup('مكانك');
+        }
+        if (res.capLat !== null && res.capLng !== null) {
+          if (!capMarker) capMarker = L.marker([res.capLat, res.capLng], { icon: makeIcon(res.vehIcon) }).addTo(map).bindPopup('الكابتن ' + res.cname);
+          else capMarker.setLatLng([res.capLat, res.capLng]);
+          if (!fitted) {
+            const pts = [[res.capLat, res.capLng]];
+            if (res.pickLat !== null && res.pickLng !== null) pts.push([res.pickLat, res.pickLng]);
+            if (pts.length === 2) map.fitBounds(pts, { padding: [50, 50], maxZoom: 17 });
+            else map.setView(pts[0], 16);
+            fitted = true;
+          }
+          document.getElementById('distTxt').textContent = res.distM !== null
+            ? ('📏 الكابتن يبعد عنك: ' + res.distM + ' متر')
+            : '🛰️ موقع الكابتن ظاهر لايف على الخريطة';
+        } else if (res.closed) {
+          document.getElementById('distTxt').textContent = res.status;
+          clearInterval(timer);
+        } else {
+          document.getElementById('distTxt').textContent = '⏳ في انتظار تحديث موقع الكابتن...';
+        }
+      } catch (e) {
+        document.getElementById('subTime').textContent = 'جاري إعادة المحاولة...';
+      }
+    }
+
+    function showErr(msg) {
+      document.getElementById('map').style.display = 'none';
+      document.getElementById('infoSheet').style.display = 'none';
+      const eb = document.getElementById('errBox');
+      eb.style.display = 'block';
+      eb.textContent = msg;
+      clearInterval(timer);
+    }
+
+    poll();
+    timer = setInterval(poll, 5000);
+  </script>
+</body>
+</html>
